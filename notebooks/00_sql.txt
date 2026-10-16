@@ -1,0 +1,74 @@
+# =====테이블 형성 ========
+create or replace table `portfolio-505404.yelp.df` as 
+
+with bs_started_in_2015 as  (select 
+business_id
+from `portfolio-505404.yelp.review`
+group by business_id
+having min(date) >= '2015-01-01'),
+# 2015년 이후 개장한 매장들만 필터링 
+
+independent_and_target_variables as (select
+r.business_id,
+countif(date < '2017-01-01') as num_reviews_before_2017,
+avg(case when date < '2017-01-01' then stars end) as avg_stars,
+
+case when avg(case when date < '2017-01-01' then stars end) >= 4.25 then 1 
+when avg(case when date < '2017-01-01' then stars end) < 4.25 then 0
+end as sharp_treatment,
+
+countif(date < '2018-01-01' and date >= '2017-01-01') as num_reviews_in_2017,
+countif(date < '2018-01-01' and date >= '2017-01-01') as approx_visitors,
+
+max(r.date) as last_comment_date 
+
+from `portfolio-505404.yelp.review` r 
+inner join bs_started_in_2015 bsi on r.business_id = bsi.business_id
+group by r.business_id
+having avg(case when date <= '2017-01-01' then stars end) is not null 
+and countif(date <= '2017-01-01') >= 50)
+# 절단 시점 = 2016년 12월 31일 
+# num_reviews_before_2017 = 2017년 전 달린 리뷰 개수 (필터링 용)
+# avg_stars = 2015~2016년 말까지 리뷰 평점 평균
+# sharp_treatment = 처치여부 (4.25 이상이면 평점이 4.5로 반올림됨, 4.25 미만일 경우 4로 반올림)
+# approx_vistors = 절단 시점을 기준으로 앞 1년동안 (2017년 말 까지) 방문자 수를 리뷰 개수로 proxy 
+# last_comment_date = 중간 폐업 매장 확인 필터
+
+select
+b.business_id, b.name, b.city, b.state, b.categories,
+iatv.avg_stars, iatv.sharp_treatment, iatv.approx_visitors, iatv.last_comment_date, 
+iatv.num_reviews_before_2017
+from `portfolio-505404.yelp.business` b
+inner join independent_and_target_variables iatv on b.business_id = iatv.business_id
+
+
+# ============ 중간 폐업 매장 개수 확인 =================
+select 
+count(*) as cnt
+from `portfolio-505404.yelp.df` 
+where last_comment_date < '2017-06-01'  
+
+union all
+
+select
+count(*) as cnt
+from `portfolio-505404.yelp.df` 
+# 전체 1078개의 매장 표본 중 77개가 도중 폐업으로 '추정됨' 
+
+
+# ============= 중복행 개수 확인 ==================
+select 
+distinct * 
+from `portfolio-505404.yelp.df` 
+# 없음 
+
+# ============= 결측치 확인 =====================
+select 
+countif(city is null),
+countif(state is null),
+countif(categories is null),
+countif(avg_stars is null),
+countif(approx_visitors is null),
+countif(num_reviews_before_2017 is null)
+from `portfolio-505404.yelp.df` 
+# 없음
